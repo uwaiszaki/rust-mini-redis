@@ -1,5 +1,5 @@
-use tokio_util::codec::Decoder;
-use bytes::{BytesMut, Buf};
+use tokio_util::codec::{Decoder, Encoder};
+use bytes::{BytesMut, Buf, BufMut};
 
 use super::{RespError};
 use crate::types::RespValue;
@@ -15,6 +15,56 @@ impl Decoder for RespCodec {
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
         process_element(src)
+    }
+}
+
+impl Encoder<RespValue> for RespCodec {
+    type Error = RespError;
+
+    fn encode(&mut self, item: RespValue, dst: &mut BytesMut) -> Result<(), Self::Error> {
+        encode_resp_value(&item, dst);
+        Ok(())
+    }
+}
+
+fn encode_resp_value(value: &RespValue, dst: &mut BytesMut) {
+    match value {
+        RespValue::SimpleString(s) => {
+            dst.put_u8(b'+');
+            dst.extend_from_slice(s.as_ref());
+            dst.extend_from_slice(b"\r\n");
+        }
+        RespValue::Error(e) => {
+            dst.put_u8(b'-');
+            dst.extend_from_slice(e.as_ref());
+            dst.extend_from_slice(b"\r\n");
+        }
+        RespValue::Integer(n) => {
+            dst.put_u8(b':');
+            dst.extend_from_slice(n.to_string().as_bytes());
+            dst.extend_from_slice(b"\r\n");
+        }
+        RespValue::BulkString(Some(s)) => {
+            dst.put_u8(b'$');
+            dst.extend_from_slice(s.len().to_string().as_bytes());
+            dst.extend_from_slice(b"\r\n");
+            dst.extend_from_slice(s.as_ref());
+            dst.extend_from_slice(b"\r\n");
+        }
+        RespValue::BulkString(None) | RespValue::Null => {
+            dst.extend_from_slice(b"$-1\r\n");
+        }
+        RespValue::Array(Some(items)) => {
+            dst.put_u8(b'*');
+            dst.extend_from_slice(items.len().to_string().as_bytes());
+            dst.extend_from_slice(b"\r\n");
+            for item in items {
+                encode_resp_value(item, dst);
+            }
+        }
+        RespValue::Array(None) => {
+            dst.extend_from_slice(b"*-1\r\n");
+        }
     }
 }
 

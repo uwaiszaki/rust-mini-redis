@@ -4,7 +4,6 @@ pub mod commands;
 pub mod storage;
 pub mod utils;
 pub mod errors;
-pub mod executor;
 pub mod types;
 
 // pub use net::*;
